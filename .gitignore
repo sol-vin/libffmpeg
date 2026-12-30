@@ -1,0 +1,13 @@
+/lib/
+/bin/
+/docs/site/
+/c_src/build/
+/rsrc/windows-x86_64/*.lib
+/rsrc/linux-x86_64/*.a
+/rsrc/macos/*.a
+/rsrc/wasm32-emscripten/*.a
+*.o
+*.obj
+*.pdb
+*.ilk
+.shards/

@@ -1,0 +1,26 @@
+name: libffmpeg
+version: 0.1.0
+
+authors:
+  - sol-vin <ian@sol-vin.com>
+
+description: |
+  Zero-CLI statically embedded FFmpeg 7.1.1 (LGPLv2.1) bindings and high-level media engine for Crystal
+  across Windows (MSVC), Linux, macOS, and WebAssembly (Emscripten). Decode, probe, crop, pad, scale,
+  resample, and encode images, audio, subtitles, and video in-process without external ffmpeg/ffprobe binaries.
+
+crystal: ">= 1.10.0"
+
+license: MIT
+
+scripts:
+  postinstall: crystal run scripts/postinstall.cr
+
+development_dependencies:
+  carbon:
+    github: sol-vin/carbon
+    branch: main
+
+targets:
+  carbon:
+    main: lib/carbon/src/carbon/cli.cr

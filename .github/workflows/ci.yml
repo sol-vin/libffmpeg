@@ -1,0 +1,187 @@
+name: CI & Prebuilt Static Archives
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  lint:
+    name: Lint & Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      - name: Verify Code Formatting
+        run: crystal tool format --check src spec scripts
+
+  build-and-test:
+    name: Build Static Archive & Spec (${{ matrix.target }})
+    needs: [lint]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            archive_path: rsrc/linux-x86_64/libffmpeg_crystal.a
+          - os: macos-latest
+            target: macos
+            archive_path: rsrc/macos/libffmpeg_crystal.a
+          - os: windows-latest
+            target: windows-x86_64
+            archive_path: rsrc/windows-x86_64/ffmpeg_crystal.lib
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      - name: Cache Static FFmpeg 7.1.1 Build Prefix (${{ matrix.target }})
+        uses: actions/cache@v4
+        with:
+          path: |
+            c_src/build/ffmpeg-cache/prefix-${{ matrix.target }}
+            ${{ matrix.archive_path }}
+          key: libffmpeg-7.1.1-${{ matrix.target }}-${{ hashFiles('c_src/**', 'scripts/build_static.*') }}
+          restore-keys: |
+            libffmpeg-7.1.1-${{ matrix.target }}-
+
+      - name: Build Static FFmpeg Archive (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: bash scripts/build_static.sh ${{ matrix.target }}
+
+      - name: Setup MSYS2 & Build Static FFmpeg Archive (Windows MSVC)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          install: make diffutils tar xz curl
+
+      - name: Compile Windows MSVC Static Archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:LIBFFMPEG_CACHE = Join-Path $PWD "c_src\build\ffmpeg-cache"
+          powershell -ExecutionPolicy Bypass -File scripts/build_static.ps1 -Target windows-x86_64
+
+      - name: Run Crystal Spec Suite (Zero External FFmpeg CLI)
+        shell: pwsh
+        run: |
+          crystal spec --verbose --error-trace
+
+      - name: Package Prebuilt Release Tarball (${{ matrix.target }})
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path "src/libffmpeg/version.cr" -Pattern 'VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $tarFile = "dist/libffmpeg-v$ver-${{ matrix.target }}.tar.gz"
+          $dir = Split-Path "${{ matrix.archive_path }}" -Parent
+          $leaf = Split-Path "${{ matrix.archive_path }}" -Leaf
+          tar -czf $tarFile -C $dir $leaf
+          Get-Item $tarFile | Select-Object Name, Length
+
+      - name: Upload Prebuilt Artifact (${{ matrix.target }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt-${{ matrix.target }}
+          path: dist/libffmpeg-v*-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  build-wasm:
+    name: Build Static Archive (wasm32-emscripten)
+    needs: [lint]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.73
+
+      - name: Cache Static FFmpeg 7.1.1 Build Prefix (wasm32-emscripten)
+        uses: actions/cache@v4
+        with:
+          path: |
+            c_src/build/ffmpeg-cache/prefix-wasm32-emscripten
+            rsrc/wasm32-emscripten/libffmpeg_crystal.a
+          key: libffmpeg-7.1.1-wasm32-emscripten-${{ hashFiles('c_src/**', 'scripts/build_static.*') }}
+          restore-keys: |
+            libffmpeg-7.1.1-wasm32-emscripten-
+
+      - name: Build Emscripten Static Archive
+        run: bash scripts/build_static.sh wasm32-emscripten
+
+      - name: Package Prebuilt Release Tarball (wasm32-emscripten)
+        run: |
+          VER=$(grep -Eo 'VERSION = "[^"]+"' src/libffmpeg/version.cr | cut -d'"' -f2)
+          mkdir -p dist
+          tar -czf "dist/libffmpeg-v${VER}-wasm32-emscripten.tar.gz" -C rsrc/wasm32-emscripten libffmpeg_crystal.a
+          ls -lh dist/
+
+      - name: Upload Prebuilt Artifact (wasm32-emscripten)
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt-wasm32-emscripten
+          path: dist/libffmpeg-v*-wasm32-emscripten.tar.gz
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Prebuilt Static Archives to GitHub Release
+    needs: [build-and-test, build-wasm]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download All Prebuilt Archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release_staging
+          merge-multiple: true
+
+      - name: Compute SHA-256 Checksums & Determine Version Tag
+        id: meta
+        run: |
+          VER=$(grep -Eo 'VERSION = "[^"]+"' src/libffmpeg/version.cr | cut -d'"' -f2)
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          cd release_staging
+          sha256sum libffmpeg-v*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or Update GitHub Release (${{ steps.meta.outputs.tag }})
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "libffmpeg ${{ steps.meta.outputs.tag }} (Static FFmpeg 7.1.1)"
+          files: |
+            release_staging/libffmpeg-v*.tar.gz
+            release_staging/SHA256SUMS.txt
+          generate_release_notes: true
