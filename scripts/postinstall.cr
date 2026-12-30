@@ -33,8 +33,11 @@ module LibFFmpegPostinstall
     tmp_tar = File.join(out_dir, "#{tar_name}.tmp")
 
     puts "[libffmpeg] Downloading prebuilt static archive #{tar_name}..."
-    curl_bin = {% if flag?(:win32) %} "curl.exe" {% else %} "curl" {% end %}
-    tar_bin = {% if flag?(:win32) %} "tar.exe" {% else %} "tar" {% end %}
+    sys_root = ENV["SystemRoot"]? || "C:\\Windows"
+    win_curl = File.join(sys_root, "System32", "curl.exe")
+    win_tar = File.join(sys_root, "System32", "tar.exe")
+    curl_bin = {% if flag?(:win32) %} (File.exists?(win_curl) ? win_curl : "curl.exe") {% else %} "curl" {% end %}
+    tar_bin = {% if flag?(:win32) %} (File.exists?(win_tar) ? win_tar : "tar.exe") {% else %} "tar" {% end %}
 
     st = Process.run(
       curl_bin,
