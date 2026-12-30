@@ -23,6 +23,17 @@ JOBS="${LIBFFMPEG_JOBS:-${CITRINE_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu
 
 mkdir -p "${CACHE_ROOT}"
 
+resolve_em_tool() {
+  local tool="$1"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      command -v "${tool}.bat" 2>/dev/null || command -v "${tool}"
+      ;;
+    *)
+      command -v "${tool}" 2>/dev/null || command -v "${tool}.bat"
+      ;;
+  esac
+}
 if [ "${TARGET}" = "native" ]; then
   case "$(uname -s)" in
     Linux*)  TARGET="linux-x86_64" ;;
@@ -90,11 +101,11 @@ if [ ! -f "${PREFIX_DIR}/lib/libavformat.a" ] && [ ! -f "${PREFIX_DIR}/lib/avfor
 
   case "${TARGET}" in
     wasm32-emscripten)
-      EMCC_BIN="$(command -v emcc.bat 2>/dev/null || command -v emcc)"
-      EMCXX_BIN="$(command -v em++.bat 2>/dev/null || command -v em++)"
-      EMAR_BIN="$(command -v emar.bat 2>/dev/null || command -v emar)"
-      EMRANLIB_BIN="$(command -v emranlib.bat 2>/dev/null || command -v emranlib)"
-      EMNM_BIN="$(command -v emnm.bat 2>/dev/null || command -v emnm)"
+      EMCC_BIN="$(resolve_em_tool emcc)"
+      EMCXX_BIN="$(resolve_em_tool em++)"
+      EMAR_BIN="$(resolve_em_tool emar)"
+      EMRANLIB_BIN="$(resolve_em_tool emranlib)"
+      EMNM_BIN="$(resolve_em_tool emnm)"
       "${SRC_DIR}/configure" \
         "${COMMON_FLAGS[@]}" \
         --enable-cross-compile \
@@ -164,9 +175,9 @@ BRIDGE_HDR_DIR="${REPO_ROOT}/c_src"
 
 case "${TARGET}" in
   wasm32-emscripten)
-    EMCC_BIN="$(command -v emcc.bat 2>/dev/null || command -v emcc)"
-    EMAR_BIN="$(command -v emar.bat 2>/dev/null || command -v emar)"
-    EMRANLIB_BIN="$(command -v emranlib.bat 2>/dev/null || command -v emranlib)"
+    EMCC_BIN="$(resolve_em_tool emcc)"
+    EMAR_BIN="$(resolve_em_tool emar)"
+    EMRANLIB_BIN="$(resolve_em_tool emranlib)"
     norm_ar_path() {
       if command -v cygpath >/dev/null 2>&1; then
         cygpath -m "$1"

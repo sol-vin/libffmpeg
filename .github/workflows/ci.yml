@@ -64,7 +64,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            c_src/build/ffmpeg-cache/prefix-${{ matrix.target }}
+            ~/.cache/libffmpeg/prefix-${{ matrix.target }}
             ${{ matrix.archive_path }}
           key: libffmpeg-7.1.1-${{ matrix.target }}-${{ hashFiles('c_src/**', 'scripts/build_static.*') }}
           restore-keys: |
@@ -72,21 +72,16 @@ jobs:
 
       - name: Build Static FFmpeg Archive (Linux / macOS)
         if: runner.os != 'Windows'
-        run: bash scripts/build_static.sh ${{ matrix.target }}
-
-      - name: Setup MSYS2 & Build Static FFmpeg Archive (Windows MSVC)
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MSYS
-          install: make diffutils tar xz curl
+        run: |
+          export LIBFFMPEG_CACHE="$HOME/.cache/libffmpeg"
+          bash scripts/build_static.sh ${{ matrix.target }}
 
       - name: Compile Windows MSVC Static Archive
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:LIBFFMPEG_CACHE = Join-Path $PWD "c_src\build\ffmpeg-cache"
-          powershell -ExecutionPolicy Bypass -File scripts/build_static.ps1 -Target windows-x86_64
+          $env:LIBFFMPEG_CACHE = "$HOME/.cache/libffmpeg"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_static.ps1 -Target windows-x86_64
 
       - name: Run Crystal Spec Suite (Zero External FFmpeg CLI)
         shell: pwsh

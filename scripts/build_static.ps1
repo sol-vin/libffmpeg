@@ -91,7 +91,7 @@ set LIBFFMPEG_CACHE=$MsysCache
 set LIBFFMPEG_WIN_ZLIB_INC=$WinZlibIncFlag
 set LIBFFMPEG_WIN_ZLIB_LIB=$WinZlibLibFlag
 set LIBFFMPEG_JOBS=$([Environment]::ProcessorCount)
-"$MsysBash" -lc "export PATH=\"`$(dirname \"`$(which cl.exe)\"):/usr/bin:`$PATH\"; cd '$MsysRepo' && bash scripts/build_static.sh windows-x86_64"
+"$MsysBash" -lc "export PATH=\"`$(dirname \"`$(which cl.exe)\"):/usr/bin:`$PATH\"; if [ ! -x /usr/bin/make ] && command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm --needed make diffutils; fi; cd '$MsysRepo' && bash scripts/build_static.sh windows-x86_64"
 "@ | Set-Content -Path $CmdBat -Encoding ASCII
 
     & cmd.exe /c "`"$CmdBat`""
